@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "job-tracker-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "env": {
+    "demo": {
+      "name": "job-tracker-mcp-demo",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "job-tracker-demo",
+          "database_id": "00000000-0000-4000-8000-000000000001",
+        },
+      ],
+    },
+    "production": {
+      "name": "job-tracker-mcp-production",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "job-tracker-production",
+          "database_id": "00000000-0000-4000-8000-000000000002",
+        },
+      ],
+    },
+  },
+}
