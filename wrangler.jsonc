@@ -3,11 +3,18 @@
   "name": "job-tracker-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "env": {
     "demo": {
       "name": "job-tracker-mcp-demo",
+      "vars": {
+        "GITHUB_ALLOWED_USER": "prophen",
+        "ALLOW_STATIC_TOKEN": "false"
+      },
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "00000000000000000000000000000001" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -18,6 +25,13 @@
     },
     "production": {
       "name": "job-tracker-mcp-production",
+      "vars": {
+        "GITHUB_ALLOWED_USER": "prophen",
+        "ALLOW_STATIC_TOKEN": "false"
+      },
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "00000000000000000000000000000002" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",

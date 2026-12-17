@@ -1,7 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { authorized } from "./auth.ts";
+import { protect } from "./oauth.ts";
 import {
   type Application,
   channel,
@@ -306,19 +306,9 @@ export function tracker(db: D1Database, day = today()) {
   return server;
 }
 
-export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    if (url.pathname !== "/mcp")
-      return new Response("Not found", { status: 404 });
-    if (!authorized(request, env.TRACKER_TOKEN))
-      return new Response("Unauthorized", {
-        status: 401,
-        headers: { "WWW-Authenticate": "Bearer", "Cache-Control": "no-store" },
-      });
-    return createMcpHandler(() => tracker(env.DB), {
-      corsOptions: false,
-      allowedOriginHostnames: [url.hostname],
-    })(request, env, ctx);
-  },
-} satisfies ExportedHandler<Cloudflare.DemoEnv & { TRACKER_TOKEN?: string }>;
+export default protect(async (request, env, ctx) => {
+  return createMcpHandler(() => tracker(env.DB), {
+    corsOptions: false,
+    allowedOriginHostnames: [new URL(request.url).hostname],
+  })(request, env, ctx);
+});

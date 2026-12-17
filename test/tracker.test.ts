@@ -66,13 +66,18 @@ it("zero fills weeks and stages, including an empty tracker", () => {
     { week_start: "2026-12-14", applied: 0 },
   ]);
 });
-it("fails closed when a secret is missing or a token differs", () => {
-  const req = new Request("https://example.org/mcp", {
-    headers: { Authorization: "Bearer test" },
-  });
-  expect(authorized(req)).toBe(false);
-  expect(authorized(req, "best")).toBe(false);
-  expect(authorized(req, "test")).toBe(true);
+it("only accepts the static token on loopback with explicit opt-in", () => {
+  const req = (host: string) =>
+    new Request("https://" + host + "/mcp", {
+      headers: { Authorization: "Bearer test" },
+    });
+  const local = req("127.0.0.1");
+  const enabled = { ALLOW_STATIC_TOKEN: "true", TRACKER_TOKEN: "test" };
+  expect(authorized(local, { TRACKER_TOKEN: "test" })).toBe(false);
+  expect(authorized(local, { ALLOW_STATIC_TOKEN: "true" })).toBe(false);
+  expect(authorized(local, { ...enabled, TRACKER_TOKEN: "best" })).toBe(false);
+  expect(authorized(req("tracker.example"), enabled)).toBe(false);
+  expect(authorized(local, enabled)).toBe(true);
 });
 const csv =
   'date,company,role,type,location,comp_listed,status,status_date,featured_project,link,notes\n2026-12-01,"Quiet, Comet",Writer,X DM to hiring contact,,,DM sent - no reply,2026-12-02,,,"line one\nline two"';

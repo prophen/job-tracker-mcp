@@ -4,18 +4,18 @@
 
 Ask your assistant which applications have gone quiet, then have it schedule a follow-up on the same record. This single-user [MCP](https://modelcontextprotocol.io/) server runs on Cloudflare Workers and stores applications and their status history in D1.
 
-The demo has 24 fictional entries. Production has its own database and starts empty. Both serve Streamable HTTP at `/mcp` and require a bearer token for every tool.
+The demo has 24 fictional entries. Production has its own database and starts empty. Both serve Streamable HTTP at `/mcp` and use OAuth for all seven tools.
 
-## Try it locally in five minutes
+## Try it locally with the dev-only token
 
-Use Node.js 24.12+ or 26, npm and OpenSSL. Run these commands from the repository root. Local development needs no Cloudflare account.
+Use Node.js 24.12+ or 26, npm and OpenSSL. Run these commands from the repository root. The local smoke test needs no Cloudflare account or GitHub app. The static token fallback only works on loopback with `ALLOW_STATIC_TOKEN=true`. Both deployed environments disable it. Skip token generation if your ignored `.dev.vars.demo` already contains `TRACKER_TOKEN`.
 
 ```sh
 npm ci
-(umask 077 && printf 'TRACKER_TOKEN=%s\n' "$(openssl rand -hex 32)" > .dev.vars.demo)
-npx wrangler d1 migrations apply DB --config wrangler.remote.jsonc --env demo --local
+(umask 077 && printf 'TRACKER_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .dev.vars.demo)
+npx wrangler d1 migrations apply DB --env demo --local
 npm run seed -- --local
-npm run dev
+npm run dev -- --var ALLOW_STATIC_TOKEN:true
 ```
 
 In a second terminal, run the scripted MCP client against the freshly seeded Worker on port 8787.
@@ -27,11 +27,16 @@ npm run seed -- --local
 
 The client checks unauthorized requests, lists the seven tools, reads the dashboard, logs the same role twice and verifies its status history. The second command resets demo after the test. **Seeding erases all demo applications and events** and rebuilds them relative to today in Los Angeles. Never point the demo binding at production.
 
-## Connect a client
+For a local Inspector session with this flag, use Streamable HTTP at `http://127.0.0.1:8787/mcp` and the bearer field with the local token. Restart without the flag when finished.
 
-Choose a remote MCP server with **Streamable HTTP**. Use `http://127.0.0.1:8787/mcp` locally or the deployed HTTPS URL with `/mcp` appended. Set the `Authorization` header to `Bearer <TRACKER_TOKEN>`. If your client has a dedicated bearer token field, enter just the value. Keep it in the client's secret storage. Anyone with the token can read and change the whole tracker.
+## Connecting with OAuth
 
-For a local session, run `npx @modelcontextprotocol/inspector`, open the local URL it prints, select Streamable HTTP and use the Inspector proxy. Enter the endpoint and bearer credential from `.dev.vars.demo`, connect, then choose **Tools → List Tools**. Try `get_pipeline_summary` with `{}`. Direct cross-origin browser access is disabled. A hosted assistant needs a reachable HTTPS endpoint and support for bearer credentials.
+Add a Streamable HTTP connector using just the URL below. Leave credentials blank. Check the client name and return address, choose **Continue with GitHub**, and sign in as `prophen`. Approval lets the client read and update the whole tracker. Choose **Deny** if you don’t recognize the request.
+
+| Environment | Connector URL                                               | GitHub OAuth app callback                                        |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| Demo        | `https://job-tracker-mcp-demo.nikema.workers.dev/mcp`       | `https://job-tracker-mcp-demo.nikema.workers.dev/callback`       |
+| Production  | `https://job-tracker-mcp-production.nikema.workers.dev/mcp` | `https://job-tracker-mcp-production.nikema.workers.dev/callback` |
 
 Try asking your assistant these questions.
 
@@ -42,38 +47,66 @@ Try asking your assistant these questions.
 
 ## Deploy to Cloudflare
 
-Use a Cloudflare account with Workers and D1 access. Sign in, confirm the account, then create two databases once. Skip creation for databases you already own.
+### One-time setup
+
+In [GitHub Developer settings](https://github.com/settings/applications/new), register two **OAuth Apps**, Job Tracker Demo and Job Tracker Production. For each homepage use the corresponding connector URL above without `/mcp`. Enter the matching callback URL exactly. Leave device flow off. Generate a client secret for each app and save it with its client ID in a password manager. Only the Worker needs these credentials.
+
+Use the Cloudflare account that owns both Workers. Keep the existing private config and D1 IDs. The copy command skips an existing file.
 
 ```sh
+npm ci
 npx wrangler login
 npx wrangler whoami
 cp -n wrangler.jsonc wrangler.remote.jsonc
+npx wrangler kv namespace create OAUTH_KV --env demo --no-update-config
+npx wrangler kv namespace create OAUTH_KV --env production --no-update-config
+```
+
+In the ignored `wrangler.remote.jsonc`, put each returned KV ID in the corresponding environment’s `kv_namespaces` entry for `OAUTH_KV`. Use distinct namespaces so grants stay separate. If upgrading an older config, mirror the compatibility flags, `vars` and `kv_namespaces` from [wrangler.jsonc](wrangler.jsonc). Confirm `GITHUB_ALLOWED_USER` is `prophen` and `ALLOW_STATIC_TOKEN` is `"false"` in both. Keep real IDs out of the tracked template.
+
+<details>
+<summary>New installations only — create databases before deploying</summary>
+
+Skip this section for the existing Workers. OAuth requires no D1 migration or seed.
+
+```sh
 npx wrangler d1 create job-tracker-demo --env demo --no-update-config
 npx wrangler d1 create job-tracker-production --env production --no-update-config
 ```
 
-In the ignored copy `wrangler.remote.jsonc`, replace the two placeholder `database_id` values with the corresponding UUIDs printed above. Check the names and make sure the IDs differ. Keep this copy private. The local Worker uses [wrangler.jsonc](wrangler.jsonc). If you change Worker settings there, mirror them in the remote copy before deploying.
-
-Generate two distinct random tokens in a password manager, each with at least 32 random bytes. Enter each at its matching secret prompt. Secret commands can publish a Worker version. The server denies access whenever the secret is missing.
-
-### Demo
+Replace the private config’s placeholder D1 IDs with their matching UUIDs, then initialize each database. The seed command erases demo data.
 
 ```sh
 npx wrangler d1 migrations apply DB --config wrangler.remote.jsonc --env demo --remote
+npx wrangler d1 migrations apply DB --config wrangler.remote.jsonc --env production --remote
 npm run seed -- --remote
-npx wrangler secret put TRACKER_TOKEN --config wrangler.remote.jsonc --env demo
-npx wrangler deploy --config wrangler.remote.jsonc --env demo
 ```
 
-### Production
+</details>
+
+Enter each app’s values at the matching secret prompts. These commands can publish a Worker version. Repeat only when rotating credentials.
 
 ```sh
-npx wrangler d1 migrations apply DB --config wrangler.remote.jsonc --env production --remote
-npx wrangler secret put TRACKER_TOKEN --config wrangler.remote.jsonc --env production
-npx wrangler deploy --config wrangler.remote.jsonc --env production
+npx wrangler secret put GITHUB_CLIENT_ID --config wrangler.remote.jsonc --env demo
+npx wrangler secret put GITHUB_CLIENT_SECRET --config wrangler.remote.jsonc --env demo
+npx wrangler secret put GITHUB_CLIENT_ID --config wrangler.remote.jsonc --env production
+npx wrangler secret put GITHUB_CLIENT_SECRET --config wrangler.remote.jsonc --env production
 ```
 
-For each deployed URL, run `curl -i https://<worker-host>/mcp` without credentials. Expect HTTP 401. Connect with the matching secret and verify the summary total is 24 for demo and 0 for fresh production. Keep recordings on demo.
+### Redeploy and verify
+
+Deploy demo first. Run Inspector in an interactive terminal, follow the sign-in link, and confirm it lists seven tools. Repeat for production. The old `TRACKER_TOKEN` secret is ignored on both hosts.
+
+```sh
+npm run check
+npm test
+npx wrangler deploy --config wrangler.remote.jsonc --env demo
+npx @modelcontextprotocol/inspector --cli https://job-tracker-mcp-demo.nikema.workers.dev/mcp --method tools/list
+npx wrangler deploy --config wrangler.remote.jsonc --env production
+npx @modelcontextprotocol/inspector --cli https://job-tracker-mcp-production.nikema.workers.dev/mcp --method tools/list
+```
+
+For local OAuth, use a separate development OAuth app with callback `http://127.0.0.1:8787/callback`. Add its `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` to the ignored `.dev.vars.demo`. Run `npm run dev`, then `npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --method tools/list` in another terminal.
 
 ## Import your tracker
 
@@ -86,7 +119,7 @@ date,company,role,type,location,comp_listed,status,status_date,featured_project,
 
 ```sh
 # Optional local rehearsal with a fictional file
-npx wrangler d1 migrations apply DB --config wrangler.remote.jsonc --env production --local
+npx wrangler d1 migrations apply DB --env production --local
 npm run import -- --local "/path/to/example.csv"
 
 # Once production is ready, explicitly target the remote database
@@ -126,7 +159,7 @@ Scheduling fields are `next_action`, `next_action_due` and `deadline`. Omit to p
 
 The dashboard reads compact rows once and computes all metrics from that snapshot. This suits a personal tracker. For a large shared service, move aggregation into SQL and scope every query to an authenticated owner.
 
-For OAuth-only clients, replace the [bearer check](src/auth.ts) with [workers-oauth-provider](https://github.com/cloudflare/workers-oauth-provider), route the protected MCP endpoint through its API handler and implement login, consent and authorization. Restrict authorization to the owner before granting access. The current server has one shared credential per environment and no OAuth flow.
+I moved from a shared static token to OAuth because real clients shouldn’t need secrets pasted into their config. [Cloudflare’s OAuth provider](https://developers.cloudflare.com/agents/model-context-protocol/authorization/) handles discovery, dynamic registration at `/register`, S256 PKCE and token validation. [The Worker](src/oauth.ts) checks the GitHub login before granting access. It uses the GitHub token once to read the profile. KV stores grants and tracker token records. Access tokens last an hour and rotating refresh tokens have a 30-day lifetime.
 
 ## Development
 
